@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unload unload_date="2026-12-03 21:50:00">
+    <!-- Update Set Header -->
+    <sys_remote_update_set action="INSERT_OR_UPDATE">
+        <sys_id>us_99887766554433221100</sys_id>
+        <name>STRY0014820 - E-Signature &amp; Incident Escalation Updates</name>
+        <state>loaded</state>
+    </sys_remote_update_set>
+
+    <!-- Delta Artifact 1: Modified Script Include inside escaped <payload> -->
+    <sys_update_xml action="INSERT_OR_UPDATE">
+        <sys_id>upd_11112222333344445555</sys_id>
+        <name>sys_script_include_5555eeee6666ffff7777gggg8888hhhh</name>
+        <type>Script Include</type>
+        <update_set>us_99887766554433221100</update_set>
+        <payload><![CDATA[<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include"><sys_script_include action="INSERT_OR_UPDATE"><sys_id>5555eeee6666ffff7777gggg8888hhhh</sys_id><name>ESignatureUtils</name><active>true</active><script><![CDATA[var ESignatureUtils = Class.create();
+ESignatureUtils.prototype = Object.extendsObject(AbstractAjaxProcessor, {
+    validateSignature: function() {
+        var gr = new GlideRecord('incident');
+        gr.query();
+        var prop = gs.getProperty('x_esign.strict_validation');
+        gs.eventQueue('x_esign.audit.verified', gr, gs.getUserID());
+    },
+    type: 'ESignatureUtils'
+});]]]]><![CDATA[></script></sys_script_include></record_update>]]></payload>
+    </sys_update_xml>
+
+    <!-- Delta Artifact 2: New Business Rule inside escaped <payload> -->
+    <sys_update_xml action="INSERT_OR_UPDATE">
+        <sys_id>upd_66667777888899990000</sys_id>
+        <name>sys_script_aaabbbcccdddeeefff000111</name>
+        <type>Business Rule</type>
+        <update_set>us_99887766554433221100</update_set>
+        <payload><![CDATA[<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script"><sys_script action="INSERT_OR_UPDATE"><sys_id>aaabbbcccdddeeefff000111</sys_id><name>Enforce E-Signature Before Closure</name><active>true</active><script><![CDATA[(function executeRule(current, previous) {
+    var sigUtil = new ESignatureUtils();
+    if (!sigUtil.validateSignature()) {
+        current.setAbortAction(true);
+    }
+})(current, previous);]]]]><![CDATA[></script></sys_script></record_update>]]></payload>
+    </sys_update_xml>
+</unload>
