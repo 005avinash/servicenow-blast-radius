@@ -1,114 +1,58 @@
-# ServiceNow Code Impact & Delta Blast-Radius Engine
+ServiceNow Static Code Dependency & Delta Blast-Radius Engine
 
-A **zero-dependency static code analysis and interactive dependency visualization engine** for ServiceNow platform artifacts and Delta Update Sets. Built purely with the Python Standard Library, this engine parses multi-file ServiceNow XML exports across 10 core metadata classes, resolves cross-scope dependencies, unwraps `<sys_update_xml>` delta payloads, and generates a self-contained, offline-ready **3-Column SVG Blast-Radius Explorer**.
 
----
 
-## Key Capabilities
+An offline, zero-dependency static code dependency analyzer and Update Set delta blast-radius visualizer for ServiceNow platform metadata. Built strictly with the Python 3 standard library (xml.etree.ElementTree, re, json, base64, pathlib), it maps cross-scope script calls, prototype inheritance, table queries, properties, and event queues into a self-contained interactive HTML report.
 
-* **Zero External Dependencies:** Runs anywhere Python 3.8+ is installed—no `pip install`, no third-party graph libraries, and no external CDN scripts in the generated HTML explorer (ideal for air-gapped or enterprise-restricted environments).
-* **Two-Pass Multi-File XML Extraction (`src/extractor.py`):**
-  * Parses 10 ServiceNow artifact classes: `sys_store_app`, `sys_script_include`, `sys_script` (Business Rules), `sys_script_client`, `sys_ui_action` (disambiguated with `[sys_id]` labels), `sys_ui_page`, `sys_processor`, `sys_properties`, `sysauto` (Scheduled Jobs), and `sysevent_script_action`.
-  * **Pass 1:** Maps `sys_scope` GUIDs to human-readable application scopes (`global`, `sn_hr_core`, `x_*`) and catalogs all active artifacts.
-  * **Pass 2:** Unwraps retrieved or local **Delta Update Sets** (`<sys_update_xml>` `<payload>` XML strings) to flag modified records without requiring live instance API access.
-* **Static Regex Dependency & Inheritance Parser (`src/parser.py`):**
-  * Extracts `Object.extendsObject(...)` class inheritance chains.
-  * Detects same-scope and cross-scope `Script Include` instantiations and static method calls.
-  * Captures `GlideAjax` client-to-server calls, `GlideRecord` / `GlideRecordSecure` / `GlideAggregate` table queries, `gs.getProperty()` reads, and `gs.eventQueue()` triggers.
-* **Interactive 3-Column SVG Blast-Radius Explorer (`src/visualizer.py`):**
-  * Embeds Base64-encoded JSON graph payloads directly inside a native HTML/SVG application.
-  * Features instant **"Starts With" artifact search**, **gold `[DELTA]` node highlighting** for Update Set impact triage, upstream/downstream traversal, and a collapsible **Impact Details sidebar**.
+Why This Exists
 
----
-![ServiceNow Code Impact & Delta Blast-Radius Explorer](docs/Blast radius.jpg)
- 
+ServiceNow stores executable logic as serialized XML records inside relational metadata tables rather than standard filesystem directories. Once an instance grows past 10,000+ custom scripts across hundreds of Scoped Applications, native Update Set previews catch schema collisions (sys_id or dictionary conflicts) but miss downstream code regressions:
+• Cross-Scope Breakage: Refactoring a shared Script Include without seeing which Business Rules or UI Actions in other Scoped Applications (sys_store_app) call it.
+• Prototype Inheritance Cascades: Modifying a base Script Include extended via Object.extendsObject(ParentClass, ...) by dozens of child classes.
+• Hidden Data & Event Couplings: Changing table schemas (sys_db_object), system properties (sys_properties), or event names (gs.eventQueue) without identifying downstream scripts that read or listen for them.
 
-## Empirical Scalability Benchmarks
+Architecture
 
-Evaluated against a full enterprise ServiceNow XML export, the engine constructs the complete directed dependency graph $G = (V, E)$ in seconds using pure Python:
+The pipeline transforms raw table XML dumps and pending Update Sets into a single air-gapped HTML file (impact_graph.html) across three stages:
+1. Two-Pass Cross-File Extractor (extractor.py)
+	• Pass 1: Scans sys_store_app records to map 32-character sys_scope GUIDs to human-readable Scoped Application names.
+	• Pass 2: Extracts active records across 10 executable tables (sys_script_include, sys_script, sys_client_script, sys_ui_action disambiguated with [sys_id], sys_ui_page, sys_processor, sys_properties, sysauto_script, sysevent_script_action), and unescapes <payload> XML inside <sys_update_xml> Update Sets (is_delta = True).
+2. Symbol-Validated Regex Parser (parser.py)
+	• Indexes all real sys_script_include names into a case-insensitive symbol table (filtering out built-in JS and Glide globals like Class, JSON, and GlideDateTime) to eliminate false positives.
+	• Extracts belongs_to_app, extends_script, invokes_script (constructor, static, cross-scope, GlideAjax), queries_table (GlideRecord / GlideRecordSecure), reads_property (gs.getProperty / gs.setProperty), queues_event (gs.eventQueue), and triggered_by_event.
+3. Base64 + Native SVG Explorer (visualizer.py)
+	• Deduplicates vertices into an O(1) nodes_map, encodes the UTF-8 JSON payload as an ASCII Base64 data island (preventing </script> tag collisions and proxy CDN failures), and renders 1-hop neighborhoods on demand in < 50 ms using native browser <svg> in a 3-column layout (Upstream Callers → Focal Node → Downstream Dependencies) with [DELTA] highlighting.
 
-| Metric | Measured Scale |
-| :--- | :--- |
-| **Active Artifacts ($|V|$)** | **18,198** |
-| **Directed Dependency Edges ($|E|$)** | **28,508** |
-| **Inheritance Chains (`extendsObject`)** | **1,434** |
-| **Scoped Applications Resolved** | **766** |
-| **Runtime Dependencies** | **0 (100% Python Standard Library)** |
+Enterprise Benchmark Metrics
 
----
+Tested single-threaded on Python 3.14 against a full enterprise instance export:
+• Total Indexed Graph Vertices: 14,942 across 215 active Scoped Applications
+	• sys_script_include: 4,688 | sys_script: 3,225 | sys_db_object: 2,315 | sys_properties: 1,393 | sys_ui_action: 1,024 | sys_client_script: 751 | sysevent_register: 395 | sysevent_script_action: 373 | sys_ui_page: 264 | sysauto_script: 239 | sys_store_app: 215 | sys_processor: 60
+• Total Directed Dependency Edges: 24,814
+• End-to-End Execution Time: 10 seconds (< 180 MB peak RAM)
+• Interactive 1-Hop Render Time: < 50 ms in browser
 
-## Repository Structure
+Quick Start
 
-```text
-servicenow-blast-radius-engine/
-├── src/
-│   ├── extractor.py        # Two-pass XML parser, scope GUID resolver & Delta payload unwrapper
-│   ├── parser.py           # Static regex analyzer for JS/Jelly dependencies & inheritance
-│   └── visualizer.py       # Zero-CDN 3-column SVG Blast-Radius Explorer generator
-├── sample_data/            # Curated, sanitized OOB ServiceNow XML fixtures & sample Delta Update Set
-├── docs/                   # Architecture diagrams, regex reference & technical paper figures
-├── tests/                  # Unit tests validating regex edge cases & XML unwrapping
-├── .gitignore
-├── CONTRIBUTING.md
-├── LICENSE
-└── README.md
-```
+1. Clone the repository:bash
+git clone https://github.com/005avinash/servicenow-blast-radius.git
+cd servicenow-blast-radius
+Use code with caution.
+2. Place your XML exports:
+	• Put baseline platform table XML exports in data/
+	• Put pending Update Set XML files (sys_remote_update_set / sys_update_xml) in delta/
+3. Run the pipeline (zero pip install required):bash
+python3 run.py
+Use code with caution.
+4. Inspect the blast radius:
+	• Open the generated impact_graph.html directly in any browser (works completely offline behind corporate proxies).
+	• Toggle Show Delta Artifacts Only to audit every modified record in your Update Set.
 
----
+Scope & Current Limitations
 
-## Quick Start (Run on Included Sample Data)
+• Dynamic Variable Indirection: Dynamically constructed identifiers (e.g., var tbl = getTableName(); new GlideRecord(tbl);) are intentionally skipped rather than guessed.
+• Declarative Flows: No-code artifacts such as Flow Designer (sys_hub_flow), legacy workflows (wf_workflow), and UI Policies (sys_ui_policy) are not parsed in v1.0.
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/<your-username>/servicenow-blast-radius-engine.git
-   cd servicenow-blast-radius-engine
-   ```
+License
 
-2. **Run the engine against the curated OOB sample dataset:**
-   ```bash
-   python -m src.visualizer --input sample_data/ --output blast_radius_demo.html
-   ```
-   *(Adjust the CLI entry point/flags if your runner script uses positional arguments or a `main.py` wrapper.)*
-
-3. **Explore the Blast Radius:**
-   Open `blast_radius_demo.html` in any modern web browser. Search for an artifact in the top search bar, inspect upstream callers (Column 1), the focal node (Column 2), and downstream dependencies (Column 3), or toggle `[DELTA]` nodes highlighted in gold.
-
----
-
-## Running on Your Own ServiceNow Instance Data
-
-To analyze your own ServiceNow environment without granting external API credentials:
-
-1. **Export Baseline Metadata XMLs:**
-   In your ServiceNow instance navigation filter, open any of the supported tables (e.g., `sys_script_include.list`, `sys_script.list`, `sys_script_client.list`, `sys_ui_action.list`, `sys_store_app.list`), filter to `active=true`, right-click the list header, and select **Export > XML**.
-2. **Export Target Delta Update Set(s):**
-   Navigate to **System Update Sets > Local Update Sets** (or **Retrieved Update Sets**), open the Update Set you want to audit before deployment, and click **Export to XML**.
-3. **Place Files in a Local `data/` Folder** *(ignored by `.gitignore` so proprietary instance XMLs are never committed)* and run the analyzer:
-   ```bash
-   python -m src.visualizer --input data/ --output instance_blast_radius.html
-   ```
-
----
-
-## Architectural Assumptions & Known Limitations
-
-To maintain deterministic speed without executing untrusted JavaScript, the static analyzer operates under explicit engineering boundaries:
-
-* **Static Lexical Analysis Only:** Dynamically constructed class names (`new global[dynamicName]()`) or runtime-evaluated `GlideRecord(tableVar)` strings where `tableVar` cannot be resolved statically are excluded rather than guessed, prioritizing **high precision** over speculative edges.
-* **Active Record Focus:** By default, inactive records (`active=false`) in baseline exports are filtered out unless explicitly referenced inside a `<sys_update_xml>` Delta Update Set payload.
-* **Client-to-Server Boundary:** `GlideAjax` calls resolve to the target `Script Include` node; individual `sysparm_name` method routing is summarized in the Impact Details sidebar.
-
----
-
-## Citation & Technical Paper
-
-If you use this engine in architectural reviews, pre-deployment governance, or academic/industry research, please cite the accompanying technical paper:
-
-> **Static Dependency Graph Construction and Delta Blast-Radius Analysis for Multi-Scope Enterprise ServiceNow Platforms** (2026).
-
----
-
-## License & Disclaimer
-
-* **License:** Released under the [MIT License](LICENSE).
-* **Sample Data Notice:** Files in `sample_data/` contain curated, standard Out-of-the-Box (OOB) platform metadata exported from a clean developer instance solely for testing and demonstration purposes. *ServiceNow* is a registered trademark of ServiceNow, Inc. This project is an independent open-source tool and is not affiliated with or endorsed by ServiceNow, Inc.
+MIT License — Created by Avinash Kumar (Senior ServiceNow Engineer).
